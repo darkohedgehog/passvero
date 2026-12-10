@@ -58,3 +58,22 @@ test("reviewed daemon versions only; restart still requires a complete new evide
   assert.equal(parseFreshclamEvidence(initial, disk(), now, "Europe/Zagreb").result, "UPDATED");
   assert.throws(() => parseFreshclamEvidence(initial, disk(28132), now, "Europe/Zagreb"));
 });
+
+test("a trusted baseline cannot carry an unfinished cycle, an error, a downgrade or stale evidence across a restart", async () => {
+  const baseline = await fixture("initial-download");
+  const completedAt = Date.UTC(2026, 8, 14, 16, 4, 54);
+  const prior = { completedAt, result: "UPDATED" as const, components: disk() };
+  const time = "Mon Sep 14 18:05:11 2026 -> ";
+  const marker = time + "--------------------------------------\n";
+  const current = [1, 0, 2].map(i => time + disk()[i].name +
+    ".cvd database is up-to-date (version: " + disk()[i].version + ", sigs: 1, f-level: 1, builder: fixture)\n");
+  const parse = (s: string) => parseFreshclamEvidence(s, disk(), completedAt + 60_000, "Europe/Zagreb", prior);
+  for (const transcript of [marker, marker + current[0] + marker + current.join(""),
+    time + "WARNING: incomplete update\n" + marker + current.join(""),
+    marker + marker + current.join(""), baseline, marker + current.join("").replace("28123", "28122")]) {
+    assert.throws(() => parse(transcript));
+  }
+  assert.equal(parse("").completedAt, completedAt);
+  assert.throws(() => parseFreshclamEvidence("", disk(), completedAt + 86_400_000, "Europe/Zagreb", prior));
+  assert.throws(() => parseFreshclamEvidence(marker + current.join(""), disk(), completedAt + 60_000, "Europe/Zagreb"));
+});

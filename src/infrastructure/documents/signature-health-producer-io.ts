@@ -5,6 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { Socket } from "node:net";
 import { z } from "zod";
 import { trustedScanPathSchema } from "./document-scan-config";
+import { acquireProducerLock } from "./producer-lock";
+import { checkpointSchema, type LogCursor } from "./signature-checkpoint";
 import type { ProducerIO } from "./signature-health-producer";
 
 export const producerConfigSchema = z.object({
@@ -67,6 +69,44 @@ async function readStable(path: string, owners: readonly number[], cap: number, 
     check(); return { text: hashOnly ? header.toString("ascii") : new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)), sha256: hash.digest("hex"), payloadMd5: payload.digest("hex") };
   } finally { await f.close(); }
 }
+// Read only the unprocessed suffix of a protected log. An anchor detects
+// copy/truncate and inode reuse. A rotated log must establish a new start.
+async function readLog(path: string, owners: number[], signal: AbortSignal, prior?: LogCursor) {
+  await parents(path, owners);
+  const before = await lstat(path);
+  if (!before.isFile()) throw new Error("PRIVATE_INPUT_REQUIRED");
+  const f = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const st = await f.stat();
+    if (st.ino !== before.ino || st.dev !== before.dev) throw new Error("INPUT_CHANGED");
+    if (!st.isFile() || !owners.includes(st.uid) || st.mode & 0o022 || st.nlink !== 1 || !st.size || !Number.isSafeInteger(st.size)) throw new Error("PRIVATE_INPUT_REQUIRED");
+    const identity = `${st.dev}:${st.ino}`;
+    async function read(offset: number, length: number) {
+      const buf = Buffer.alloc(length);
+      let done = 0;
+      while (done < length) {
+        signal.throwIfAborted();
+        const { bytesRead } = await f.read(buf, done, length - done, offset + done);
+        if (!bytesRead) throw new Error("INPUT_CHANGED");
+        done += bytesRead;
+      }
+      return buf;
+    }
+    async function anchor(end: number) {
+      const size = Math.min(end, 512);
+      return createHash("sha256").update(await read(end - size, size)).digest("hex");
+    }
+    const continued = !!prior && prior.identity === identity && st.size >= prior.offset && await anchor(prior.offset) === prior.anchor;
+    const start = continued && prior ? prior.offset : 0;
+    if (st.size - start > 1_048_576) throw new Error("INPUT_BOUND");
+    const bytes = await read(start, st.size - start);
+    const cursor = { identity, offset: st.size, anchor: await anchor(st.size) };
+    for (const end of [await f.stat(), await lstat(path)]) {
+      if (end.dev !== st.dev || end.ino !== st.ino || end.ctimeMs !== st.ctimeMs || end.mtimeMs !== st.mtimeMs || end.size !== st.size) throw new Error("INPUT_CHANGED");
+    }
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), cursor, continued };
+  } finally { await f.close(); }
+}
 export function readDaemonVersion(socketPath: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = new Socket(); let bytes = Buffer.alloc(0); let done = false;
@@ -86,11 +126,14 @@ export function readDaemonVersion(socketPath: string, signal: AbortSignal): Prom
 /** The owner override is solely for isolated local fixtures; the operational entry point uses root. */
 export function createProducerIO(input: unknown, ownerUid = 0): ProducerIO {
   const c = producerConfigSchema.parse(input);
+  const checkpoint = `${c.outputPath}.checkpoint`;
+  const binding = createHash("sha256").update(JSON.stringify(c)).digest("hex");
   const protectedPaths = [c.socketPath, c.updaterLog, c.daemonLog, c.databaseDirectory, c.updaterConfig];
-  if ([c.outputPath, `${c.outputPath}.lock`, `${c.outputPath}.sequence`].some(path => protectedPaths.includes(path) || path.startsWith(`${c.databaseDirectory}/`))) throw new Error("CONFIGURATION_INVALID");
+  if ([checkpoint, c.outputPath + ".lock.flock", c.outputPath, `${c.outputPath}.lock`, `${c.outputPath}.sequence`].some(path => protectedPaths.includes(path) || path.startsWith(`${c.databaseDirectory}/`))) throw new Error("CONFIGURATION_INVALID");
   const lock = `${c.outputPath}.lock`; const counter = `${c.outputPath}.sequence`;
   const controller = new AbortController();
   let acquired = false;
+  let unlock: (() => Promise<void>) | null = null;
   async function removeOutput() { await parents(c.outputPath, [0, ownerUid]); await unlink(c.outputPath).catch(e => { if (!missing(e)) throw e; }); }
   async function atomic(path: string, bytes: Uint8Array) {
     await parents(path, [0, ownerUid]);
@@ -107,10 +150,28 @@ export function createProducerIO(input: unknown, ownerUid = 0): ProducerIO {
     async acquire() {
       await parents(c.outputPath, [0, ownerUid]);
       if (process.getuid?.() !== ownerUid) throw new Error("OWNER_REQUIRED");
+      if (process.platform === "linux") {
+        // Deployment stops the old producer before switching versions. A
+        // leftover legacy lock requires inspection, never automatic deletion.
+        try { await lstat(lock); return false; }
+        catch (error) { if (!missing(error)) throw error; }
+        if (acquired) return false;
+        const releaseLock = await acquireProducerLock(lock + ".flock");
+        if (!releaseLock) return false;
+        unlock = releaseLock;
+        acquired = true;
+        return true;
+      }
       try { await mkdir(lock, { mode: 0o700 }); acquired = true; return true; }
       catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") return false; throw e; }
     },
-    async release() { if (acquired) { await rmdir(lock); acquired = false; } },
+    async release() {
+      if (!acquired) return;
+      if (unlock) await unlock();
+      else await rmdir(lock);
+      acquired = false;
+      unlock = null;
+    },
     async nextSequence() {
       if (!acquired) throw new Error("LOCK_REQUIRED");
       let previous = 0;
@@ -131,9 +192,15 @@ export function createProducerIO(input: unknown, ownerUid = 0): ProducerIO {
       if (config.sha256 !== c.updaterConfigSha256) throw new Error("CONFIGURATION_CHANGED");
       validateProducerBooleanConfiguration(config.text);
       const owners = [0, ownerUid, c.scannerUid];
-      const updater = await readStable(c.updaterLog, owners, 1_048_576, signal);
-      const daemon = await readStable(c.daemonLog, owners, 1_048_576, signal);
-      if (!daemon.text.endsWith("\n") || daemon.text.split("\n").length > 10_001) throw new Error("DAEMON_LOG_INCOMPLETE");
+      let prior = null;
+      try {
+        const saved = await readStable(checkpoint, [ownerUid], 8192, signal);
+        prior = checkpointSchema.parse(JSON.parse(saved.text));
+        if (prior.binding !== binding) throw new Error("CONFIGURATION_CHANGED");
+      } catch (error) { if (!missing(error)) throw error; }
+      const updater = await readLog(c.updaterLog, owners, signal, prior?.updaterCursor);
+      const daemon = await readLog(c.daemonLog, owners, signal, prior?.daemonCursor);
+      if (daemon.text && (!daemon.text.endsWith("\n") || daemon.text.split("\n").length > 10_001)) throw new Error("DAEMON_LOG_INCOMPLETE");
       const entries = await readdir(c.databaseDirectory);
       const allowed = /^(?:(?:main|daily|bytecode)\.(?:cvd|cld)|(?:main|daily|bytecode)-\d+\.(?:cvd|cld)\.sign|freshclam\.dat|freshclam\.pid)$/;
       if (entries.length > 64 || entries.some(name => !allowed.test(name))) throw new Error("DATABASE_SET_UNCERTAIN");
@@ -147,11 +214,12 @@ export function createProducerIO(input: unknown, ownerUid = 0): ProducerIO {
         components.push({ name, version, sha256: file.sha256 });
       }
       return { timeZone: c.timeZone, updaterLog: updater.text, daemonLog: daemon.text, components,
-        sourceIdentity: `${config.sha256}:${updater.sha256}:${daemon.sha256}` };
+        sourceIdentity: config.sha256, continuity: { binding, prior, updaterCursor: updater.cursor, daemonCursor: daemon.cursor, updaterContinued: updater.continued, daemonContinued: daemon.continued } };
     },
     version: signal => readDaemonVersion(c.socketPath, signal),
-    async publish(bytes) {
+    async publish(bytes, nextCheckpoint) {
       if (!acquired || bytes.length > 16384) throw new Error("PUBLICATION_INVALID");
+      if (nextCheckpoint) await atomic(checkpoint, Buffer.from(JSON.stringify(nextCheckpoint)));
       await atomic(c.outputPath, bytes);
     },
     invalidate: removeOutput,
