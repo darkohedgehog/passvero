@@ -220,56 +220,65 @@ test("protected checkpoint survives process replacement, boot boundaries, log ro
   const marker = prefix + "--------------------------------------\n";
   let wall = now, daily = 28123;
   let engine = "1.5.4";
-  async function run() {
+  async function expectResult(expected: "PUBLISHED" | "UNTRUSTED") {
     const io = createProducerIO(config, process.getuid!());
     io.version = async () => `ClamAV ${engine}/${daily}/${stamp}\0`;
-    return (await createSignatureHealthProducer(config.socketPath, io, { now: () => wall, monotonic: () => 0 })()).result;
+    const report = await createSignatureHealthProducer(config.socketPath, io, { now: () => wall, monotonic: () => 0 })();
+    assert.equal(report.result, expected, JSON.stringify(report));
+    return report;
   }
+  // Group-writable inputs are rejected. Keep fixture permissions independent of the shell umask.
+  const writePrivate = (path: string, data: string) => writeFile(path, data, { mode: 0o600 });
   async function writeDb(name: string, version: number, payload: string) {
     const md5 = createHash("md5").update(payload).digest("hex");
     const header = `ClamAV-VDB:date:${version}:1:90:${md5}:fixture:fixture:0`.padEnd(512, " ");
-    await writeFile(join(config.databaseDirectory, name + ".cvd"), header + payload);
+    await writePrivate(join(config.databaseDirectory, name + ".cvd"), header + payload);
   }
   try {
-    await fs.mkdir(config.databaseDirectory);
+    await fs.mkdir(config.databaseDirectory, { mode: 0o700 });
     for (const [i, name] of names.entries()) await writeDb(name, versions[i], "fixture");
-    await writeFile(config.updaterConfig, text);
-    await writeFile(config.updaterLog, cycle());
-    await writeFile(config.daemonLog, started);
-    assert.equal(await run(), "PUBLISHED");
+    await writePrivate(config.updaterConfig, text);
+    await writePrivate(config.updaterLog, cycle());
+    await writePrivate(config.daemonLog, started);
+    await expectResult("PUBLISHED");
     const checkpoint = config.outputPath + ".checkpoint";
     assert.equal((await fs.stat(checkpoint)).mode & 0o777, 0o600);
     const original = await readFile(checkpoint, "utf8");
+    await fs.chmod(config.updaterConfig, 0o660);
+    const rejected = await expectResult("UNTRUSTED");
+    assert.equal(rejected.reason, "PRIVATE_INPUT_REQUIRED");
+    assert.equal(await readFile(checkpoint, "utf8"), original);
+    await fs.chmod(config.updaterConfig, 0o600);
     engine = "1.5.5";
     await fs.appendFile(config.updaterLog, marker);
-    assert.equal(await run(), "UNTRUSTED");
+    await expectResult("UNTRUSTED");
     assert.equal(await readFile(checkpoint, "utf8"), original);
     await fs.appendFile(config.updaterLog, cycle(true));
     await fs.appendFile(config.daemonLog, started);
-    assert.equal(await run(), "PUBLISHED");
+    await expectResult("PUBLISHED");
     assert.equal(JSON.parse(await readFile(config.outputPath, "utf8")).evidence.daemon.engineVersion, engine);
 
     await fs.rename(config.updaterLog, config.updaterLog + ".1");
-    await writeFile(config.updaterLog, marker + cycle(true));
+    await writePrivate(config.updaterLog, marker + cycle(true));
     await fs.rename(config.daemonLog, config.daemonLog + ".1");
-    await writeFile(config.daemonLog, started);
-    assert.equal(await run(), "PUBLISHED");
+    await writePrivate(config.daemonLog, started);
+    await expectResult("PUBLISHED");
 
     await writeDb("main", 63, "different contents with the same version");
-    assert.equal(await run(), "UNTRUSTED");
+    await expectResult("UNTRUSTED");
     await writeDb("main", 63, "fixture");
     const advance = cycle(true).replace("daily.cvd database is up-to-date (version: 28123",
       "daily database available for update (local version: 28123, remote version: 28124)\n" + prefix + "daily.cvd updated (version: 28124");
     daily = 28124;
     await writeDb("daily", daily, "updated fixture");
-    assert.equal(await run(), "UNTRUSTED");
+    await expectResult("UNTRUSTED");
     await fs.appendFile(config.updaterLog, advance);
-    assert.equal(await run(), "UNTRUSTED"); // disk change is still waiting for a daemon load
+    await expectResult("UNTRUSTED"); // disk change is still waiting for a daemon load
     await fs.appendFile(config.daemonLog, started);
-    assert.equal(await run(), "PUBLISHED");
+    await expectResult("PUBLISHED");
 
     wall += 86_400_000;
-    assert.equal(await run(), "UNTRUSTED");
+    await expectResult("UNTRUSTED");
     await assert.rejects(fs.stat(config.outputPath), { code: "ENOENT" });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
