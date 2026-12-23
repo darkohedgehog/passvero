@@ -48,10 +48,16 @@ test("selected real reload lifecycle; synthetic unresolved/unknown errors and in
 });
 
 test("reviewed daemon versions only; restart still requires a complete new evidence period", async () => {
-  for (const version of ["1.5.3", "1.5.4"]) {
+  for (const version of ["1.5.3", "1.5.4", "1.5.5"]) {
     assert.equal(parseDaemonVersion(`ClamAV ${version}/28132/Wed Sep 23 08:24:42 2026\0`).engineVersion, version);
   }
-  assert.throws(() => parseDaemonVersion("ClamAV 1.5.5/28132/Wed Sep 23 08:24:42 2026\0"));
+  const reply = "ClamAV 1.5.5/28220/Wed Dec 23 07:28:08 2026\0";
+  assert.deepEqual(parseDaemonVersion(reply, "Europe/Zagreb"), {
+    scanner: "clamav", engineVersion: "1.5.5", dailyVersion: 28220,
+    dailyPublishedAt: Date.UTC(2026, 11, 23, 6, 28, 8),
+  });
+  assert.throws(() => parseDaemonVersion(reply.replace("1.5.5", "1.5.6")));
+  assert.throws(() => parseDaemonVersion(reply.replace("Wed", "Thu")));
   const initial = await fixture("initial-download");
   const now = Date.UTC(2026, 8, 14, 16, 4, 54);
   assert.throws(() => parseFreshclamEvidence(initial + initial, disk(), now, "Europe/Zagreb"));

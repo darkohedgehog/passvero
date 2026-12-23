@@ -27,7 +27,7 @@ export interface UpdaterCheckpoint {
   completedAt: number;
   result: "UPDATED" | "ALREADY_CURRENT";
 }
-/** Nonverbose standard-only reviewed 1.5.3/1.5.4 stream, from a retained initialization boundary.
+/** Nonverbose standard-only stream, from a retained initialization boundary.
  * Completion is the final bytecode result in the fixed daily/main/bytecode order.
  * This proves logged operations only; protected validation/writer history is a deployment premise.
  */
@@ -111,7 +111,7 @@ export function diskManifest(components: readonly DiskArtifact[]) {
   return createHash("sha256").update(JSON.stringify(components)).digest("hex");
 }
 export function supportedEngineVersion(version: string): boolean {
-  return version === "1.5.3" || version === "1.5.4";
+  return version === "1.5.3" || version === "1.5.4" || version === "1.5.5";
 }
 export function parseDaemonVersion(raw: string, zone: EvidenceTimeZone = "UTC") {
   const m = /^ClamAV ([0-9]+\.[0-9]+\.[0-9]+)\/(\d+)\/(.{24})\0$/.exec(raw);

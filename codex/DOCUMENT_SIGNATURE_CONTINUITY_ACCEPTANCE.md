@@ -8,7 +8,7 @@ Use the repository's locked dependencies and supported Node version. Build the a
 
 ```sh
 node_modules/.bin/esbuild scripts/produce-document-signature-health.ts --bundle --platform=node --format=cjs --outfile=build/passvero-signature-health.cjs
-node --import tsx scripts/check-clamav-engine.ts 1.5.4
+node --import tsx scripts/check-clamav-engine.ts 1.5.5
 ```
 
 Pass the upstream version of the candidate package to the compatibility check before upgrading the scanner. Exit 1 means the new engine needs review and Linux acceptance before enabling it. This command checks the parser allowlist. It does not configure unattended upgrades or approve an untested engine. A bundled copy under the recovery package must be aligned with the live producer and its deployment hashes before production promotion. An older recovery script can reinstall the previous producer.

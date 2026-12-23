@@ -219,9 +219,10 @@ test("protected checkpoint survives process replacement, boot boundaries, log ro
   const started = fixture().observation.daemonLog;
   const marker = prefix + "--------------------------------------\n";
   let wall = now, daily = 28123;
+  let engine = "1.5.4";
   async function run() {
     const io = createProducerIO(config, process.getuid!());
-    io.version = async () => `ClamAV 1.5.4/${daily}/${stamp}\0`;
+    io.version = async () => `ClamAV ${engine}/${daily}/${stamp}\0`;
     return (await createSignatureHealthProducer(config.socketPath, io, { now: () => wall, monotonic: () => 0 })()).result;
   }
   async function writeDb(name: string, version: number, payload: string) {
@@ -239,12 +240,14 @@ test("protected checkpoint survives process replacement, boot boundaries, log ro
     const checkpoint = config.outputPath + ".checkpoint";
     assert.equal((await fs.stat(checkpoint)).mode & 0o777, 0o600);
     const original = await readFile(checkpoint, "utf8");
+    engine = "1.5.5";
     await fs.appendFile(config.updaterLog, marker);
     assert.equal(await run(), "UNTRUSTED");
     assert.equal(await readFile(checkpoint, "utf8"), original);
     await fs.appendFile(config.updaterLog, cycle(true));
     await fs.appendFile(config.daemonLog, started);
     assert.equal(await run(), "PUBLISHED");
+    assert.equal(JSON.parse(await readFile(config.outputPath, "utf8")).evidence.daemon.engineVersion, engine);
 
     await fs.rename(config.updaterLog, config.updaterLog + ".1");
     await writeFile(config.updaterLog, marker + cycle(true));
