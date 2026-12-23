@@ -47,8 +47,8 @@ test("selected real reload lifecycle; synthetic unresolved/unknown errors and in
   assert.throws(() => validateDaemonEvidence(log + "Tue Sep 15 09:11:00 2026 -> WARNING: synthetic validation failure\n", now, "Europe/Zagreb"));
 });
 
-test("reviewed daemon versions only; restart still requires a complete new evidence period", async () => {
-  for (const version of ["1.5.3", "1.5.4", "1.5.5"]) {
+test("bounded 1.5 patch compatibility; restart still requires a complete new evidence period", async () => {
+  for (const version of ["1.5.3", "1.5.4", "1.5.5", "1.5.6", "1.5.10", "1.5.999"]) {
     assert.equal(parseDaemonVersion(`ClamAV ${version}/28132/Wed Sep 23 08:24:42 2026\0`).engineVersion, version);
   }
   const reply = "ClamAV 1.5.5/28220/Wed Dec 23 07:28:08 2026\0";
@@ -56,7 +56,9 @@ test("reviewed daemon versions only; restart still requires a complete new evide
     scanner: "clamav", engineVersion: "1.5.5", dailyVersion: 28220,
     dailyPublishedAt: Date.UTC(2026, 11, 23, 6, 28, 8),
   });
-  assert.throws(() => parseDaemonVersion(reply.replace("1.5.5", "1.5.6")));
+  for (const invalid of ["1.5.2", "1.5.06", "1.5.1000", "1.6.0", "2.0.0", "1.5.6-rc1", "1.5.6.0"]) {
+    assert.throws(() => parseDaemonVersion(reply.replace("1.5.5", invalid)));
+  }
   assert.throws(() => parseDaemonVersion(reply.replace("Wed", "Thu")));
   const initial = await fixture("initial-download");
   const now = Date.UTC(2026, 8, 14, 16, 4, 54);

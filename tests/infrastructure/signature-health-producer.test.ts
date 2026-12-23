@@ -258,12 +258,16 @@ test("protected checkpoint survives process replacement, boot boundaries, log ro
     await expectResult("PUBLISHED");
     assert.equal(JSON.parse(await readFile(config.outputPath, "utf8")).evidence.daemon.engineVersion, engine);
 
+    engine = "1.6.0";
+    assert.equal((await expectResult("UNTRUSTED")).phase, "VERSION");
+    engine = "1.5.6";
     await fs.rename(config.updaterLog, config.updaterLog + ".1");
     await writePrivate(config.updaterLog, marker + cycle(true));
     await fs.rename(config.daemonLog, config.daemonLog + ".1");
     await writePrivate(config.daemonLog, started);
     await expectResult("PUBLISHED");
 
+    assert.equal(JSON.parse(await readFile(config.outputPath, "utf8")).evidence.daemon.engineVersion, engine);
     await writeDb("main", 63, "different contents with the same version");
     await expectResult("UNTRUSTED");
     await writeDb("main", 63, "fixture");

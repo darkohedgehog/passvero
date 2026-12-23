@@ -111,7 +111,8 @@ export function diskManifest(components: readonly DiskArtifact[]) {
   return createHash("sha256").update(JSON.stringify(components)).digest("hex");
 }
 export function supportedEngineVersion(version: string): boolean {
-  return version === "1.5.3" || version === "1.5.4" || version === "1.5.5";
+  // Protocol compatibility only. Keep the existing floor, reject suffixes and new minor lines.
+  return /^1\.5\.(?:[3-9]|[1-9][0-9]{1,2})$/.test(version);
 }
 export function parseDaemonVersion(raw: string, zone: EvidenceTimeZone = "UTC") {
   const m = /^ClamAV ([0-9]+\.[0-9]+\.[0-9]+)\/(\d+)\/(.{24})\0$/.exec(raw);
