@@ -64,8 +64,10 @@ test("mismatched completion cannot finalize; newer rescan cannot be overwritten"
   assert.deepEqual((await f.audits())[0].metadata, { attemptId: first.attemptId, policyVersion: 2, failureCode: "TIMEOUT" });
   const next = await f.claim(); assert.notEqual(next.attemptId, first.attemptId); const pending = await f.row();
   await assert.rejects(f.finalize(first), isCode("RECOVERY_REQUIRED")); assert.deepEqual(await f.row(), pending);
-  await f.finalize(next); const third = await f.claim(); assert.notEqual(third.attemptId, next.attemptId);
-  const reset = await f.row(); for (const key of ["malwareScannedAt", "malwareScanSha256", "malwareScanner", "malwareEngineVersion", "malwareSignatureVersion", "malwareFailureCode"] as const) assert.equal(reset[key], null);
+  await f.finalize(next);
+  const verified = await f.row();
+  await assert.rejects(f.claim(), isCode("NOT_AVAILABLE"));
+  assert.deepEqual(await f.row(), verified);
 });
 test("INFECTED ordinary rescan is denied and terminal metadata satisfies constraints", async () => {
   const f = await fixture(); const claim = await f.claim(); await f.finalize(claim, { ...clean, status: "INFECTED" });

@@ -66,6 +66,10 @@ export class PrismaDocumentScanPersistence implements DocumentScanPersistence, D
       const now = await currentTime(tx);
       if (row.malwareScanStatus === "PENDING") throw new DocumentError(scanLeaseActive(row.malwareScanStartedAt!.getTime(), now) ? "NOT_AVAILABLE" : "RECOVERY_REQUIRED");
       if (!["UNSCANNED", "ERROR", "CLEAN"].includes(row.malwareScanStatus)) throw new DocumentError("NOT_AVAILABLE");
+      // Current clean verdicts are refreshed atomically by the background worker.
+      if (row.malwareScanStatus === "CLEAN" && row.malwarePolicyVersion === DOCUMENT_SECURITY_POLICY_VERSION) {
+        throw new DocumentError("NOT_AVAILABLE");
+      }
       const bytes = identity(row);
       const attemptId = randomUUID();
       await tx.document.update({ where: { id: row.id }, data: {

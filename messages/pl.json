@@ -343,7 +343,7 @@
   },
   "DocumentScan": {
     "statuses": {
-      "UNSCANNED": "Dokument niesprawdzony",
+      "UNSCANNED": "Dokument oczekuje na automatyczną weryfikację.",
       "PENDING": "Trwa sprawdzanie",
       "CLEAN": "Kontrole zakończone pomyślnie",
       "INFECTED": "Wykryto zainfekowany dokument",
@@ -356,8 +356,8 @@
     "loading": "Ładowanie statusu…",
     "working": "Przetwarzanie żądania…",
     "blocked": "Pobieranie jest niedostępne, dopóki dokument nie przejdzie kontroli.",
-    "expired": "Dokument wymaga ponownego sprawdzenia.",
-    "failure": "Żądanie nie zostało ukończone. Odśwież status; sprawdzanie nie zostanie automatycznie ponowione."
+    "expired": "Zaplanowano ponowne skanowanie w tle.",
+    "failure": "Żądanie nie zostało zakończone. Odśwież status."
   },
   "Manufacturer": {
     "title": "Producent",

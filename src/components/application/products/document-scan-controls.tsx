@@ -32,19 +32,20 @@ export function DocumentScanControls({ documentId, canEdit }: Readonly<{ documen
     const timer = setTimeout(() => { void read(controller.signal).catch(() => { if (!controller.signal.aborted) setError(true); }); }, 0);
     return () => { clearTimeout(timer); controller.abort(); mutation.current?.abort(); };
   }, [read]);
+  const waiting = state?.available && !state.cleanEligible && state.status !== "INFECTED";
   useEffect(() => {
-    if (state?.status !== "PENDING" || state.recoverable) return;
+    if (!waiting) return;
     const controller = new AbortController();
     let count = 0;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try { await read(controller.signal); }
       catch { if (!controller.signal.aborted) setError(true); return; }
-      if (++count < 40 && !controller.signal.aborted) timer = setTimeout(() => void poll(), 3000);
+      if (++count < 60 && !controller.signal.aborted) timer = setTimeout(() => void poll(), state?.status === "PENDING" ? 3000 : 15000);
     };
     timer = setTimeout(() => void poll(), 3000);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [state?.status, state?.recoverable, read]);
+  }, [state?.status, waiting, read]);
   async function act(operation: "SCAN" | "RECOVER") {
     if (inFlight.current || !canEdit || !state?.available) return;
     inFlight.current = true; setBusy(true); setError(false);
@@ -63,7 +64,7 @@ export function DocumentScanControls({ documentId, canEdit }: Readonly<{ documen
     {state?.status === "CLEAN" && !state.cleanEligible ? <p className="text-sm">{t("expired")}</p> : null}
     {error ? <p role="alert" className="text-sm text-red-800">{t("failure")}</p> : null}
     <div className="flex flex-wrap gap-2">
-      {canEdit && state?.available && ["UNSCANNED", "ERROR", "CLEAN"].includes(state.status)
+      {canEdit && state?.available && ["UNSCANNED", "ERROR"].includes(state.status)
         ? <button type="button" className={button} disabled={busy} onClick={() => void act("SCAN")}>{t("scan")}</button> : null}
       {canEdit && state?.recoverable && state.expectedAttemptId
         ? <button type="button" className={button} disabled={busy} onClick={() => void act("RECOVER")}>{t("recover")}</button> : null}

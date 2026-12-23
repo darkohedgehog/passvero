@@ -375,7 +375,7 @@
   },
   "DocumentScan": {
     "statuses": {
-      "UNSCANNED": "Document not checked",
+      "UNSCANNED": "Waiting for automatic verification.",
       "PENDING": "Checks in progress",
       "CLEAN": "Checks passed",
       "INFECTED": "Infected document detected",
@@ -388,8 +388,8 @@
     "loading": "Loading status…",
     "working": "Processing request…",
     "blocked": "Download is unavailable until the document passes the checks.",
-    "expired": "The document needs a new scan.",
-    "failure": "The request did not complete. Refresh the status; scanning will not retry automatically."
+    "expired": "A background rescan is scheduled.",
+    "failure": "Request incomplete. Refresh the status."
   },
   "Manufacturer": {
     "title": "Manufacturer",

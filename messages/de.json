@@ -343,7 +343,7 @@
   },
   "DocumentScan": {
     "statuses": {
-      "UNSCANNED": "Dokument ungeprüft",
+      "UNSCANNED": "Das Dokument wartet auf die automatische Prüfung.",
       "PENDING": "Prüfung läuft",
       "CLEAN": "Prüfungen bestanden",
       "INFECTED": "Infiziertes Dokument erkannt",
@@ -356,8 +356,8 @@
     "loading": "Status wird geladen…",
     "working": "Anfrage wird verarbeitet…",
     "blocked": "Der Download ist erst nach bestandenen Prüfungen verfügbar.",
-    "expired": "Das Dokument muss erneut geprüft werden.",
-    "failure": "Die Anfrage wurde nicht abgeschlossen. Aktualisieren Sie den Status; die Prüfung wird nicht automatisch wiederholt."
+    "expired": "Eine erneute Prüfung im Hintergrund ist geplant.",
+    "failure": "Anfrage nicht abgeschlossen. Aktualisieren Sie den Status."
   },
   "Manufacturer": {
     "title": "Hersteller",

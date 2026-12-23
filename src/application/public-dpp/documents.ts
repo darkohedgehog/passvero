@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { DocumentRecord, PrivateDocumentStorage } from "../documents/contracts";
 import { DocumentError } from "../documents/contracts";
 import type { SignatureHealthPort } from "../documents/malware-scan";
-import { cleanDocumentEligible } from "../documents/access-policy";
-import { requireCleanDocument, verifiedDocumentDownload } from "../documents/verified-download";
+import { storedCleanVerdict } from "../documents/access-policy";
+import { verifiedDocumentDownload } from "../documents/verified-download";
 
 export const publicDocumentRoute = z.object({ publicCode: z.string().regex(/^[A-Za-z0-9_-]{22}$/), attachmentId: z.uuid() }).strict();
 export interface PublicDocumentItem {
@@ -38,10 +38,7 @@ export function createPublicDocumentService(deps: {
       if (!publicDocumentRoute.shape.publicCode.safeParse(publicCode).success) return [];
       try {
         const rows = await deps.persistence.read(publicCode);
-        const eligible = rows.filter(r => r.versionNumber === version.number && r.publishedAt === version.publishedAt && cleanDocumentEligible(r.document, now()));
-        if (eligible.length === 0) return [];
-        await requireCleanDocument(eligible[0].document, deps.health, now, AbortSignal.timeout(5000));
-        return eligible.filter(r => cleanDocumentEligible(r.document, now())).map(r => ({
+        return rows.filter(r => r.versionNumber === version.number && r.publishedAt === version.publishedAt && storedCleanVerdict(r.document, now())).map(r => ({
           label: r.label, category: r.category, locale: r.locale, sizeBytes: r.document.sizeBytes,
           downloadPath: `/p/${publicCode}/documents/${r.attachmentId}`,
         }));
@@ -50,7 +47,7 @@ export function createPublicDocumentService(deps: {
     async download(publicCode: string, attachmentId: string, head: boolean, signal: AbortSignal) {
       if (!publicDocumentRoute.safeParse({ publicCode, attachmentId }).success) throw new DocumentError("NOT_FOUND");
       let initial: PublicDocumentRow | undefined;
-      return verifiedDocumentDownload({ ...deps, readAuthorized: async () => {
+      return verifiedDocumentDownload({ ...deps, publicDpp: true, readAuthorized: async () => {
         const rows = await deps.persistence.read(publicCode, attachmentId);
         const row = rows.length === 1 ? rows[0] : undefined;
         if (!row || row.attachmentId !== attachmentId || (initial && (row.versionId !== initial.versionId || row.publishedAt !== initial.publishedAt))) throw new DocumentError("NOT_FOUND");

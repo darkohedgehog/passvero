@@ -343,7 +343,7 @@
   },
   "DocumentScan": {
     "statuses": {
-      "UNSCANNED": "Dokument nije proveren",
+      "UNSCANNED": "Dokument čeka automatsku proveru.",
       "PENDING": "Provera je u toku",
       "CLEAN": "Provere prošle",
       "INFECTED": "Otkriven zaražen dokument",
@@ -356,8 +356,8 @@
     "loading": "Učitavanje statusa…",
     "working": "Obrada zahteva…",
     "blocked": "Preuzimanje nije dostupno dok dokument ne prođe provere.",
-    "expired": "Potrebna je nova provera dokumenta.",
-    "failure": "Zahtev nije dovršen. Osvežite status; skeniranje se neće automatski ponoviti."
+    "expired": "Nova provera je zakazana u pozadini.",
+    "failure": "Zahtev nije dovršen. Osvežite status."
   },
   "Manufacturer": {
     "title": "Proizvođač",

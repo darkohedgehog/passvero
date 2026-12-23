@@ -10,14 +10,20 @@ export interface DocumentScanState {
   readonly sha256: string | null;
   readonly policyVersion: number | null;
 }
-/** Verdict age is distinct from the short-lived health snapshot and attempt lease. */
-export function cleanDocumentEligible(row: DocumentRecord, now: number): boolean {
+export const RESCAN_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+export function storedCleanVerdict(row: DocumentRecord, now: number): boolean {
   const scan = row.scan;
   return row.status === "AVAILABLE" && scan?.status === "CLEAN"
     && scan.policyVersion === DOCUMENT_SECURITY_POLICY_VERSION
     && scan.sha256 === row.checksumSha256 && /^[a-f0-9]{64}$/.test(scan.sha256)
-    && scan.scannedAt !== null && Number.isFinite(now) && now >= scan.scannedAt
-    && now - scan.scannedAt <= 7 * 24 * 60 * 60 * 1000;
+    && scan.scannedAt !== null && Number.isSafeInteger(scan.scannedAt) && scan.scannedAt > 0
+    && Number.isFinite(now) && now >= scan.scannedAt;
+}
+
+// Private delivery retains the existing freshness requirement.
+export function cleanDocumentEligible(row: DocumentRecord, now: number): boolean {
+  const scannedAt = row.scan?.scannedAt;
+  return scannedAt != null && storedCleanVerdict(row, now) && now - scannedAt <= RESCAN_INTERVAL_MS;
 }
 export function documentScanStatus(row: DocumentRecord, now: number) {
   const scan = row.scan;

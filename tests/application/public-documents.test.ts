@@ -34,13 +34,11 @@ for (const status of ["UNSCANNED","PENDING","INFECTED","ERROR"] as const) test(`
   assert.deepEqual(await f.service.list(code,{number:1,publishedAt:f.row.publishedAt}),[]);
   await assert.rejects(f.service.download(code,id,false,new AbortController().signal));
 });
-for (const change of ["old","future","policy","digest","archived","health"] as const) test(`invalid CLEAN ${change} denied`,async()=>{
+for (const change of ["future","policy","digest","archived"] as const) test(`invalid CLEAN ${change} denied`,async()=>{
   const f=fixture();const d=f.row.document;const s={...d.scan!};
-  if(change==="old")s.scannedAt=now-7*86400000-1;
   if(change==="future")s.scannedAt=now+1;
   if(change==="policy")s.policyVersion=1;
   if(change==="digest")s.sha256="b".repeat(64);
-  if(change==="health")f.unhealthy();
   f.row={...f.row,document:{...d,status:change==="archived"?"ARCHIVED":d.status,scan:s}};
   assert.deepEqual(await f.service.list(code,{number:1,publishedAt:f.row.publishedAt}),[]);
   await assert.rejects(f.service.download(code,id,false,new AbortController().signal));
@@ -62,4 +60,19 @@ test("HTTP HEAD/range/conditional reauthorize; generic failure and staging gate"
   for(const method of ["GET","HEAD"]){const r=await handler(new Request(`https://staging.passvero.eu/p/${code}/documents/${id}`,{method,headers:{Range:"bytes=0-1","If-None-Match":"*"}}),code,id);assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"no-store");assert.equal(r.headers.get("accept-ranges"),"none");assert.equal((await r.arrayBuffer()).byteLength,method==="HEAD"?0:bytes.length);}
   f.remove();const missing=await handler(new Request('https://staging.passvero.eu/p/x'),code,id);assert.equal(missing.status,404);assert.deepEqual(await missing.json(),{status:"NOT_FOUND"});
   const off=createPublicDocumentHttpHandler({service:fixture().service,enabled:()=>false});assert.equal((await off(new Request('https://passvero.eu/p/x'),code,id)).status,404);
+});
+
+test("13-day-old matching CLEAN remains public during a scanner outage, with revocation during I/O enforced", async () => {
+  const f = fixture();
+  f.unhealthy();
+  const document = f.row.document;
+  const scan = { ...document.scan!, startedAt: now - 13 * 86400000 - 1, scannedAt: now - 13 * 86400000 };
+  f.row = { ...f.row, document: { ...document, scan } };
+  assert.equal((await f.service.list(code, { number: 1, publishedAt: f.row.publishedAt })).length, 1);
+  const signal = new AbortController().signal;
+  assert.deepEqual((await f.service.download(code, id, false, signal)).bytes, bytes);
+  f.duringRead(() => {
+    f.row = { ...f.row, document: { ...document, scan: { ...scan, status: "INFECTED" } } };
+  });
+  await assert.rejects(f.service.download(code, id, false, signal));
 });

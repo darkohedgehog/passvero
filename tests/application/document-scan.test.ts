@@ -90,7 +90,7 @@ test("malformed/parser-invalid results, thrown ports and corrupted scanner ident
     { mutate: f => { f.deps.pdf.validate = async () => ({ kind: "INVALID", reason: "STRUCTURE" }); }, code: "PDF_INVALID" },
     { mutate: f => { f.deps.pdf.validate = async () => { throw new Error("secret parser output"); }; }, code: "PDF_VALIDATION_FAILED" },
     { mutate: f => { f.deps.pdf.validate = async () => ({ kind: "VALID", identity: { ...identity, sha256: "a".repeat(64) } }); }, code: "INTEGRITY_MISMATCH" },
-    { mutate: f => { f.deps.storage.read = async () => { throw new Error("private key"); }; }, code: "INTEGRITY_MISMATCH" },
+    { mutate: f => { f.deps.storage.read = async () => { throw new Error("private key"); }; }, code: "INTERRUPTED" },
     { mutate: f => { f.deps.health.read = async () => { throw new Error("private updater log"); }; }, code: "SIGNATURES_UNTRUSTED" },
     { mutate: f => { f.deps.scanner.scan = async () => { throw new Error("raw scanner response"); }; }, code: "SCANNER_UNAVAILABLE" },
     { mutate: f => { f.deps.scanner.scan = async () => ({ kind: "OK", complete: true, identity: { ...identity, sizeBytes: 1 } }); }, code: "INTEGRITY_MISMATCH" },
